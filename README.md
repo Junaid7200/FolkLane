@@ -1,301 +1,121 @@
-Welcome to your new TanStack app! 
+# FolkLane
 
-# Getting Started
+FolkLane is a fashion discovery app that brings Pakistani clothing brands into one catalog. Instead of visiting a dozen brand websites, shoppers can browse luxury, casual and budget collections side by side, open any product, and add items to a single cart. Behind the storefront is a scraping backend that collects products from each brand's own site and stores them in SQLite.
 
-To run this application:
+## Results
+
+- **676 products** from **11 Pakistani fashion brands** in one catalog.
+- **12 brand scrapers**, each written for that brand's site, with retries, background jobs and a run history.
+- One **repository layer** serves the same data from **SQLite in development** and a **JSON snapshot in production**, so the deployed app needs no database server.
+
+## Features
+
+### Storefront
+- **Home page** with a hero, brand sliders, category cards and a scrolling marquee.
+- **Three categories:** luxury, casual and budget. Each brand can sit in more than one.
+- **Browse by category, then by brand** (`/category/$category`, `/category/$category/brand/$brand`).
+- **Product detail page** with an image gallery, price in PKR and the brand's own description.
+- **Cart** that persists in `localStorage`, and a demo checkout page with a shipping form and order summary.
+- Image placeholders and a smart image component so missing or slow brand images do not break the layout.
+
+### Scraping backend
+- **Per-brand scrapers** in `src/server/scrapers/brands/` for the 11 brands in the catalog (MTF, Cosset, Maria Nasir, Dr. Haris, Sobia Nazir, Jindjan, Saima Collection, Urge, Mirakk, Khalid Rashid Fabrics and Royal Garments) plus D.M Collection, which has a scraper but is not in the current snapshot. Most read the store's Shopify product JSON, and all use Cheerio to parse HTML.
+- **Shared scraper utilities:** request timeouts, absolute URLs, image de-duplication, HTML sanitising and stable product IDs.
+- **Background jobs with BullMQ and Redis:** a scrape job per brand, a separate worker process, retries with exponential backoff, and a scheduler that re-scrapes on a cron pattern (every 12 hours by default).
+- **Scrape run history** stored in SQLite, so every manual or scheduled run is recorded with its status.
+- **JSON API** built on TanStack Start server routes:
+  - `GET /api/brands`, `GET /api/brands/$brandId/products`, `GET /api/products/$productId`
+  - `POST /api/jobs/scrape/brand/$brandId` to queue a scrape
+  - `GET /api/jobs/scrape-runs` and `GET /api/jobs/schedulers` to inspect jobs
+- **Health page** (`/backend-health`) that reports database and queue status.
+
+## Tech stack
+
+| Area | Tools |
+| --- | --- |
+| Framework | TanStack Start, TanStack Router (file-based routes), React 19, TypeScript |
+| Styling | Tailwind CSS v4, Lucide icons |
+| Data | SQLite (better-sqlite3, WAL mode), JSON catalog snapshot |
+| Scraping | Cheerio, native `fetch` |
+| Jobs | BullMQ on Redis |
+| Build and hosting | Vite 7, Netlify (TanStack Start adapter) |
+| Testing and quality | Vitest, Testing Library, ESLint, Prettier |
+
+## How it works
+
+```
+Brand websites ──> scrapers (Cheerio / Shopify JSON) ──> BullMQ jobs ──> SQLite (brands, products, scrape_runs)
+                                                                             │
+                                                         export-catalog-snapshot.ts
+                                                                             │
+                                                                             v
+                                                              data/catalog.snapshot.json
+                                                                             │
+Storefront routes ──> catalogApi ──> SQLite in development, JSON snapshot on Netlify
+```
+
+- `src/server/api/catalogApi.ts` is the single entry point for brand and product data. When it runs on Netlify it reads the bundled snapshot. Locally it reads SQLite through the repositories in `src/server/db/repositories/`.
+- `netlify.toml` bundles both `data/folklane.sqlite` and `data/catalog.snapshot.json` with the server functions.
+
+## Project structure
+
+```
+src/
+  routes/               Pages (home, about, category, brand, item, cart, checkout, backend-health)
+    api/                JSON API routes for brands, products and scrape jobs
+  components/           Header, hero, sliders, cards, product detail, image helpers
+  context/CartContext   Cart state saved to localStorage
+  data/catalog.ts       Category definitions, local fallback data and price formatting
+  server/
+    api/                catalogApi (data access) and health checks
+    db/                 SQLite client, schema, seed and repositories
+    scrapers/           Base utilities, one scraper per brand and the run orchestrator
+    queue/              Redis connection, queues, job definitions, worker and scheduler
+scripts/                Snapshot export and catalog clean-up scripts
+data/                   SQLite database and catalog snapshot
+```
+
+## Running it locally
+
+Requirements: Node.js 22 and pnpm. Redis is only needed to run scrape jobs.
 
 ```bash
 pnpm install
-pnpm dev
+pnpm dev                    # http://localhost:3000
 ```
 
-# Building For Production
-
-To build this application for production:
+To scrape brands in the background, start Redis and run the worker in a second terminal:
 
 ```bash
-pnpm build
+pnpm worker:scrape
 ```
 
-## Testing
-
-This project uses [Vitest](https://vitest.dev/) for testing. You can run the tests with:
+After a scrape, refresh the production snapshot:
 
 ```bash
-pnpm test
+pnpm db:export-snapshot
 ```
 
-## Styling
+### Environment variables
 
-This project uses [Tailwind CSS](https://tailwindcss.com/) for styling.
+All optional, with sensible defaults in `src/server/config/env.ts`:
 
+`SQLITE_FILE`, `REDIS_URL`, `SCRAPE_MAX_PRODUCTS`, `SCRAPE_MAX_PAGES`, `SCRAPE_SCHEDULE_PATTERN`, `USD_TO_PKR_RATE`
 
-## Linting & Formatting
+### Scripts
 
+| Script | What it does |
+| --- | --- |
+| `pnpm dev` | Start the dev server on port 3000 |
+| `pnpm build` | Production build with Vite |
+| `pnpm preview` | Preview the production build |
+| `pnpm worker:scrape` | Run the BullMQ scrape worker |
+| `pnpm db:export-snapshot` | Export SQLite data to `data/catalog.snapshot.json` |
+| `pnpm test` | Run Vitest |
+| `pnpm lint` | Run ESLint |
+| `pnpm format` | Run Prettier |
+| `pnpm check` | Format and auto-fix lint issues |
 
-This project uses [eslint](https://eslint.org/) and [prettier](https://prettier.io/) for linting and formatting. Eslint is configured using [tanstack/eslint-config](https://tanstack.com/config/latest/docs/eslint). The following scripts are available:
+## Author
 
-```bash
-pnpm lint
-pnpm format
-pnpm check
-```
-
-
-
-## Routing
-This project uses [TanStack Router](https://tanstack.com/router). The initial setup is a file based router. Which means that the routes are managed as files in `src/routes`.
-
-### Adding A Route
-
-To add a new route to your application just add another a new file in the `./src/routes` directory.
-
-TanStack will automatically generate the content of the route file for you.
-
-Now that you have two routes you can use a `Link` component to navigate between them.
-
-### Adding Links
-
-To use SPA (Single Page Application) navigation you will need to import the `Link` component from `@tanstack/react-router`.
-
-```tsx
-import { Link } from "@tanstack/react-router";
-```
-
-Then anywhere in your JSX you can use it like so:
-
-```tsx
-<Link to="/about">About</Link>
-```
-
-This will create a link that will navigate to the `/about` route.
-
-More information on the `Link` component can be found in the [Link documentation](https://tanstack.com/router/v1/docs/framework/react/api/router/linkComponent).
-
-### Using A Layout
-
-In the File Based Routing setup the layout is located in `src/routes/__root.tsx`. Anything you add to the root route will appear in all the routes. The route content will appear in the JSX where you use the `<Outlet />` component.
-
-Here is an example layout that includes a header:
-
-```tsx
-import { Outlet, createRootRoute } from '@tanstack/react-router'
-import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
-
-import { Link } from "@tanstack/react-router";
-
-export const Route = createRootRoute({
-  component: () => (
-    <>
-      <header>
-        <nav>
-          <Link to="/">Home</Link>
-          <Link to="/about">About</Link>
-        </nav>
-      </header>
-      <Outlet />
-      <TanStackRouterDevtools />
-    </>
-  ),
-})
-```
-
-The `<TanStackRouterDevtools />` component is not required so you can remove it if you don't want it in your layout.
-
-More information on layouts can be found in the [Layouts documentation](https://tanstack.com/router/latest/docs/framework/react/guide/routing-concepts#layouts).
-
-
-## Data Fetching
-
-There are multiple ways to fetch data in your application. You can use TanStack Query to fetch data from a server. But you can also use the `loader` functionality built into TanStack Router to load the data for a route before it's rendered.
-
-For example:
-
-```tsx
-const peopleRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/people",
-  loader: async () => {
-    const response = await fetch("https://swapi.dev/api/people");
-    return response.json() as Promise<{
-      results: {
-        name: string;
-      }[];
-    }>;
-  },
-  component: () => {
-    const data = peopleRoute.useLoaderData();
-    return (
-      <ul>
-        {data.results.map((person) => (
-          <li key={person.name}>{person.name}</li>
-        ))}
-      </ul>
-    );
-  },
-});
-```
-
-Loaders simplify your data fetching logic dramatically. Check out more information in the [Loader documentation](https://tanstack.com/router/latest/docs/framework/react/guide/data-loading#loader-parameters).
-
-### React-Query
-
-React-Query is an excellent addition or alternative to route loading and integrating it into you application is a breeze.
-
-First add your dependencies:
-
-```bash
-pnpm add @tanstack/react-query @tanstack/react-query-devtools
-```
-
-Next we'll need to create a query client and provider. We recommend putting those in `main.tsx`.
-
-```tsx
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-
-// ...
-
-const queryClient = new QueryClient();
-
-// ...
-
-if (!rootElement.innerHTML) {
-  const root = ReactDOM.createRoot(rootElement);
-
-  root.render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
-  );
-}
-```
-
-You can also add TanStack Query Devtools to the root route (optional).
-
-```tsx
-import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
-
-const rootRoute = createRootRoute({
-  component: () => (
-    <>
-      <Outlet />
-      <ReactQueryDevtools buttonPosition="top-right" />
-      <TanStackRouterDevtools />
-    </>
-  ),
-});
-```
-
-Now you can use `useQuery` to fetch your data.
-
-```tsx
-import { useQuery } from "@tanstack/react-query";
-
-import "./App.css";
-
-function App() {
-  const { data } = useQuery({
-    queryKey: ["people"],
-    queryFn: () =>
-      fetch("https://swapi.dev/api/people")
-        .then((res) => res.json())
-        .then((data) => data.results as { name: string }[]),
-    initialData: [],
-  });
-
-  return (
-    <div>
-      <ul>
-        {data.map((person) => (
-          <li key={person.name}>{person.name}</li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-export default App;
-```
-
-You can find out everything you need to know on how to use React-Query in the [React-Query documentation](https://tanstack.com/query/latest/docs/framework/react/overview).
-
-## State Management
-
-Another common requirement for React applications is state management. There are many options for state management in React. TanStack Store provides a great starting point for your project.
-
-First you need to add TanStack Store as a dependency:
-
-```bash
-pnpm add @tanstack/store
-```
-
-Now let's create a simple counter in the `src/App.tsx` file as a demonstration.
-
-```tsx
-import { useStore } from "@tanstack/react-store";
-import { Store } from "@tanstack/store";
-import "./App.css";
-
-const countStore = new Store(0);
-
-function App() {
-  const count = useStore(countStore);
-  return (
-    <div>
-      <button onClick={() => countStore.setState((n) => n + 1)}>
-        Increment - {count}
-      </button>
-    </div>
-  );
-}
-
-export default App;
-```
-
-One of the many nice features of TanStack Store is the ability to derive state from other state. That derived state will update when the base state updates.
-
-Let's check this out by doubling the count using derived state.
-
-```tsx
-import { useStore } from "@tanstack/react-store";
-import { Store, Derived } from "@tanstack/store";
-import "./App.css";
-
-const countStore = new Store(0);
-
-const doubledStore = new Derived({
-  fn: () => countStore.state * 2,
-  deps: [countStore],
-});
-doubledStore.mount();
-
-function App() {
-  const count = useStore(countStore);
-  const doubledCount = useStore(doubledStore);
-
-  return (
-    <div>
-      <button onClick={() => countStore.setState((n) => n + 1)}>
-        Increment - {count}
-      </button>
-      <div>Doubled - {doubledCount}</div>
-    </div>
-  );
-}
-
-export default App;
-```
-
-We use the `Derived` class to create a new store that is derived from another store. The `Derived` class has a `mount` method that will start the derived store updating.
-
-Once we've created the derived store we can use it in the `App` component just like we would any other store using the `useStore` hook.
-
-You can find out everything you need to know on how to use TanStack Store in the [TanStack Store documentation](https://tanstack.com/store/latest).
-
-# Demo files
-
-Files prefixed with `demo` can be safely deleted. They are there to provide a starting point for you to play around with the features you've installed.
-
-# Learn More
-
-You can learn more about all of the offerings from TanStack in the [TanStack documentation](https://tanstack.com).
+Built by [Syed Junaid Jaffery](https://github.com/Junaid7200).
