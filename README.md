@@ -2,6 +2,8 @@
 
 FolkLane is a fashion discovery app that brings Pakistani clothing brands into one catalog. Instead of visiting a dozen brand websites, shoppers can browse luxury, casual and budget collections side by side, open any product, and add items to a single cart. Behind the storefront is a scraping backend that collects products from each brand's own site and stores them in SQLite.
 
+**Live site:** [folklane.netlify.app](https://folklane.netlify.app)
+
 ## Results
 
 - **676 products** from **11 Pakistani fashion brands** in one catalog.
